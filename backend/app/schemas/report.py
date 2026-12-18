@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 from enum import Enum
 from typing import Annotated
 
-from pydantic import BaseModel, BeforeValidator, Field, field_validator
+from pydantic import BaseModel, BeforeValidator, Field, field_validator, model_validator
 
 PyObjectId = Annotated[str, BeforeValidator(str)]
 
@@ -68,7 +68,14 @@ class ReportResolve(BaseModel):
     resolution: str = Field(..., min_length=5, max_length=1000)
     moderator_notes: str | None = Field(default=None, max_length=1000)
     ban_user: bool = False
-    ban_reason: str | None = Field(default=None, max_length=1000)
+    ban_reason: str | None = Field(default=None, min_length=3, max_length=500)
+    ban_duration_days: int | None = Field(default=None, ge=1, le=3650)
+
+    @model_validator(mode="after")
+    def validate_ban_reason(self):
+        if self.ban_user and not self.ban_reason:
+            raise ValueError("ban_reason is required when ban_user is true")
+        return self
 
 
 class ReportDismiss(BaseModel):

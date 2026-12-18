@@ -31,8 +31,11 @@ class ActivityCategory(str, Enum):
 
 class ActivityStatus(str, Enum):
     active = "active"
-    completed = "completed"
+    started = "started"
+    ended = "ended"
+    archived = "archived"
     canceled = "canceled"
+    completed = "completed"
     expired = "expired"
 
 
@@ -71,46 +74,46 @@ class MusicRole(str, Enum):
 
 class GameDetails(BaseModel):
     category: Literal[ActivityCategory.games] = ActivityCategory.games
-    game_name: str
+    game_name: str = Field(min_length=1, max_length=120)
     platform: GamePlatform
-    genre: str | None = None
+    genre: str | None = Field(default=None, min_length=1, max_length=60)
     game_id: int | None = None
-    cover_key: str | None = None
+    cover_key: str | None = Field(default=None, max_length=255)
     cover_status: CoverStatus = CoverStatus.pending
     cover_url: str | None = None
 
 
 class BoardGameDetails(BaseModel):
     category: Literal[ActivityCategory.board_games] = ActivityCategory.board_games
-    game_name: str
+    game_name: str = Field(min_length=1, max_length=120)
     player_count: int | None = None
     complexity: BoardGamesComplexity | None = None
 
 
 class MovieDetails(BaseModel):
     category: Literal[ActivityCategory.movies] = ActivityCategory.movies
-    movie_name: str
-    genre: str | None = None
-    cinema: str | None = None  # name of cinema. Only for offline format
+    movie_name: str = Field(min_length=1, max_length=200)
+    genre: str | None = Field(default=None, min_length=1, max_length=60)
+    cinema: str | None = Field(default=None, min_length=1, max_length=120)
 
 
 class AnimeDetails(BaseModel):
     category: Literal[ActivityCategory.anime] = ActivityCategory.anime
-    anime_name: str
-    episode_range: str | None = None
-    genre: str | None = None
+    anime_name: str = Field(min_length=1, max_length=200)
+    episode_range: str | None = Field(default=None, min_length=1, max_length=60)
+    genre: str | None = Field(default=None, min_length=1, max_length=60)
 
 
 class SportDetails(BaseModel):
     category: Literal[ActivityCategory.sport] = ActivityCategory.sport
-    sport_type: str
+    sport_type: str = Field(min_length=1, max_length=60)
     skill_level: SportSkillLevel | None = None
     equipment_needed: bool | None = None
 
 
 class MusicDetails(BaseModel):
     category: Literal[ActivityCategory.music] = ActivityCategory.music
-    genre: str | None = None
+    genre: str | None = Field(default=None, min_length=1, max_length=60)
     role: MusicRole | None = None
 
 
@@ -166,7 +169,11 @@ class ActivityBase(BaseModel):
     ]
     description: str = Field(min_length=10, max_length=2000)
     date: datetime = Field(
-        description="Date (must include the time zone and be at least 2 hours in the future)."
+        description="Start date and time (must include the time zone and be at least 2 hours in the future)."
+    )
+    end_date: datetime | None = Field(
+        default=None,
+        description="End date and time. If omitted, defaults to start date plus 2 hours.",
     )
     max_members: int
     tags: ValidTags
@@ -199,6 +206,15 @@ class ActivityBase(BaseModel):
         if self.format == ActivityFormat.offline and self.location is None:
             raise ValueError("location is required for offline activity")
 
+        return self
+
+    @model_validator(mode="after")
+    def validate_end_date(self):
+        if self.end_date is not None:
+            if self.end_date.tzinfo is None:
+                raise ValueError("end_date must include timezone")
+            if self.end_date <= self.date:
+                raise ValueError("end_date must be after date")
         return self
 
     @model_validator(mode="after")
@@ -265,7 +281,7 @@ class ActivityResponse(ActivityBase):
     created_at: datetime
     updated_at: datetime
 
-    @field_validator("date", "created_at", "updated_at", mode="before")
+    @field_validator("date", "end_date", "created_at", "updated_at", mode="before")
     @classmethod
     def ensure_timezone_aware(cls, value):
         if isinstance(value, datetime) and value.tzinfo is None:
@@ -282,6 +298,7 @@ class ActivityResponseFeed(BaseModel):
 class ActivityUpdate(BaseModel):
     title: str | None = Field(default=None, min_length=3, max_length=100)
     date: datetime | None = None
+    end_date: datetime | None = None
     type: ActivityType | None = None
     category: ActivityCategory | None = None
     max_members: int | None = None
@@ -304,7 +321,7 @@ class ActivityUpdate(BaseModel):
         ),
     ] = None
 
-    @field_validator("date")
+    @field_validator("date", "end_date")
     @classmethod
     def validate_date(cls, value: datetime | None) -> datetime | None:
         if value is None:

@@ -41,7 +41,7 @@ async def get_chat_history(
     membership_col: AsyncCollection = Depends(get_membership_collection),
     chat_col: AsyncCollection = Depends(get_chat_messages_collection),
 ) -> ChatHistoryResponse:
-    await ChatService.verify_chat_access(
+    await ChatService.verify_chat_read_access(
         user_id=current_user.id,
         activity_id=activity_id,
         activities_col=activities_col,
@@ -67,7 +67,7 @@ async def websocket_chat(
     s3_public_sign: BaseClient = Depends(get_s3_public_sign_client),
 ) -> None:
     try:
-        await ChatService.verify_chat_access(
+        await ChatService.verify_chat_write_access(
             user_id=user.id,
             activity_id=activity_id,
             activities_col=activities_col,

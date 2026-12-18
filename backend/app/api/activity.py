@@ -5,7 +5,11 @@ from pymongo.asynchronous.collection import AsyncCollection
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import get_db
 from app.core.dependencies import get_current_user
-from app.core.mongo import get_activities_collection, get_membership_collection
+from app.core.mongo import (
+    get_activities_collection,
+    get_membership_collection,
+    get_notifications_collection,
+)
 from app.core.storage import get_s3_public_sign_client
 from app.models.user import User
 from app.schemas.activity import (
@@ -153,12 +157,19 @@ async def update_activity(
     activity_id: str,
     activity_data: ActivityUpdate,
     collection: AsyncCollection = Depends(get_activities_collection),
+    membership_col: AsyncCollection = Depends(get_membership_collection),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
     s3_public_sign=Depends(get_s3_public_sign_client),
 ):
     return await activity_service.update_activity(
-        activity_id, activity_data, current_user, collection, db, s3_public_sign
+        activity_id,
+        activity_data,
+        current_user,
+        collection,
+        membership_col,
+        db,
+        s3_public_sign,
     )
 
 
@@ -167,5 +178,15 @@ async def delete_activity(
     activity_id: str,
     current_user: User = Depends(get_current_user),
     collection: AsyncCollection = Depends(get_activities_collection),
+    membership_col: AsyncCollection = Depends(get_membership_collection),
+    notifications_col: AsyncCollection = Depends(get_notifications_collection),
+    db: AsyncSession = Depends(get_db),
 ):
-    await activity_service.delete_activity(activity_id, current_user, collection)
+    await activity_service.delete_activity(
+        activity_id,
+        current_user,
+        collection,
+        membership_col=membership_col,
+        notifications_col=notifications_col,
+        db=db,
+    )

@@ -55,11 +55,12 @@ class AuthService:
         return user
 
     @staticmethod
-    def create_access_token(user_id: int) -> str:
+    def create_access_token(user_id: int, session_version: int = 0) -> str:
         utc_now = datetime.now(timezone.utc)
         payload = {
             "sub": str(user_id),
             "type": "access",
+            "ver": int(session_version or 0),
             "exp": utc_now + timedelta(minutes=settings.ACCESS_TTL_MINUTES),
             "iat": utc_now,
         }
@@ -69,7 +70,7 @@ class AuthService:
         )
 
     @staticmethod
-    def create_refresh_token(user_id: int) -> tuple[str, str]:
+    def create_refresh_token(user_id: int, session_version: int = 0) -> tuple[str, str]:
         utc_now = datetime.now(timezone.utc)
         jti = uuid4().hex
         payload = {
@@ -77,6 +78,7 @@ class AuthService:
             "exp": utc_now + timedelta(days=settings.REFRESH_TTL_DAYS),
             "jti": jti,
             "type": "refresh",
+            "ver": int(session_version or 0),
             "iat": utc_now,
         }
 
@@ -112,6 +114,10 @@ class AuthService:
         result = await db.execute(select(User).where(User.id == user_id))
         user = result.scalar_one_or_none()
         if user is None or not user.is_active or user.is_banned:
+            raise invalid_token
+
+        token_version = payload.get("ver", 0)
+        if int(token_version) != int(getattr(user, "session_version", 0) or 0):
             raise invalid_token
 
         return user, jti

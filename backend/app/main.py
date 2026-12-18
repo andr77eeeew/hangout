@@ -1,5 +1,5 @@
 import logging
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 
 from fastapi import FastAPI
 from starlette.middleware.cors import CORSMiddleware
@@ -10,11 +10,11 @@ from app.api import (
     chat,
     games,
     health,
-    internal,
     membership,
+    moderation,
+    notifications,
     profile,
     report,
-    telegram,
     users,
 )
 from app.core.config import settings
@@ -31,17 +31,23 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    try:
+    # Each init step is paired with its cleanup ONLY after the init succeeds.
+    # This prevents calling close_*() on resources that were never opened,
+    # which would otherwise mask the original startup error in the traceback.
+    async with AsyncExitStack() as stack:
         await ensure_bucket_exists()
+
         await redis_client.ping()
+        stack.push_async_callback(redis_client.aclose)
+
         await init_mongo()
+        stack.push_async_callback(close_mongo)
         await ensure_mongo_indexes()
+
         await init_http_client()
+        stack.push_async_callback(close_http_client)
+
         yield
-    finally:
-        await redis_client.aclose()
-        await close_http_client()
-        await close_mongo()
 
 
 app = FastAPI(
@@ -63,11 +69,11 @@ app.include_router(profile.router)
 app.include_router(activity.router)
 app.include_router(games.router)
 app.include_router(membership.router)
+app.include_router(moderation.router)
+app.include_router(notifications.router)
 app.include_router(chat.router)
 app.include_router(report.router)
-app.include_router(telegram.router)
 app.include_router(users.router)
-app.include_router(internal.router)
 
 
 @app.get("/")

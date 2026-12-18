@@ -8,6 +8,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.user import User, UserRole
+from app.schemas.web_notification import WebNotificationType
+from app.services.web_notification import WebNotificationService
 from app.schemas.report import (
     ReportCreate,
     ReportDismiss,
@@ -43,34 +45,74 @@ class ReportService:
                 detail="User not found",
             )
 
-        # Reporter cannot report a moderator
-        if reported_user.user_role == UserRole.moderator:
+        # Reporter cannot report privileged users
+        if reported_user.user_role != UserRole.client:
             raise HTTPException(
                 status_code=400,
                 detail="You cannot report a moderator/admin",
             )
 
-        # activity_id must exist in Mongo activities collection if provided
         db_mongo = reports_collection.database
-        if payload.activity_id:
-            activity = await db_mongo["activities"].find_one(
-                {"_id": ObjectId(payload.activity_id)}
-            )
-            if activity is None:
+        activity = None
+        message = None
+        activity_oid = ObjectId(payload.activity_id) if payload.activity_id else None
+        message_oid = (
+            ObjectId(payload.chat_message_id) if payload.chat_message_id else None
+        )
+
+        if message_oid is not None:
+            message = await db_mongo["chat_messages"].find_one({"_id": message_oid})
+            if message is None:
+                raise HTTPException(status_code=404, detail="Chat message not found")
+            if int(message.get("user_id")) != payload.reported_user_id:
                 raise HTTPException(
-                    status_code=404,
-                    detail="Activity not found",
+                    status_code=400,
+                    detail="Chat message does not belong to reported user",
+                )
+            message_activity_id = message.get("activity_id")
+            if activity_oid is not None and message_activity_id != activity_oid:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Chat message does not belong to the activity",
+                )
+            activity_oid = message_activity_id
+
+        if activity_oid is not None:
+            activity = await db_mongo["activities"].find_one({"_id": activity_oid})
+            if activity is None:
+                raise HTTPException(status_code=404, detail="Activity not found")
+
+            membership_col = db_mongo["membership"]
+            reporter_membership = await membership_col.find_one(
+                {
+                    "activity_id": activity_oid,
+                    "user_id": reporter.id,
+                    "status": "approved",
+                }
+            )
+            if (
+                activity.get("creator_id") != reporter.id
+                and reporter_membership is None
+            ):
+                raise HTTPException(
+                    status_code=403,
+                    detail="You cannot report in an activity you do not participate in",
                 )
 
-        # chat_message_id must exist in Mongo chat_messages collection if provided
-        if payload.chat_message_id:
-            message = await db_mongo["chat_messages"].find_one(
-                {"_id": ObjectId(payload.chat_message_id)}
+            reported_membership = await membership_col.find_one(
+                {
+                    "activity_id": activity_oid,
+                    "user_id": payload.reported_user_id,
+                    "status": {"$in": ["approved", "left", "kicked"]},
+                }
             )
-            if message is None:
+            if (
+                activity.get("creator_id") != payload.reported_user_id
+                and reported_membership is None
+            ):
                 raise HTTPException(
-                    status_code=404,
-                    detail="Chat message not found",
+                    status_code=400,
+                    detail="Reported user is not related to this activity",
                 )
 
         # Prevent duplicate active reports
@@ -78,12 +120,8 @@ class ReportService:
             "reporter_id": reporter.id,
             "reported_user_id": payload.reported_user_id,
             "status": {"$in": ["open", "in_review"]},
-            "activity_id": ObjectId(payload.activity_id)
-            if payload.activity_id
-            else None,
-            "chat_message_id": ObjectId(payload.chat_message_id)
-            if payload.chat_message_id
-            else None,
+            "activity_id": activity_oid,
+            "chat_message_id": message_oid,
         }
         existing = await reports_collection.find_one(dup_query)
         if existing is not None:
@@ -96,12 +134,8 @@ class ReportService:
         report_doc = {
             "reporter_id": reporter.id,
             "reported_user_id": payload.reported_user_id,
-            "activity_id": ObjectId(payload.activity_id)
-            if payload.activity_id
-            else None,
-            "chat_message_id": ObjectId(payload.chat_message_id)
-            if payload.chat_message_id
-            else None,
+            "activity_id": activity_oid,
+            "chat_message_id": message_oid,
             "reason": payload.reason,
             "status": ReportStatus.open.value,
             "moderator_id": None,
@@ -125,13 +159,6 @@ class ReportService:
         limit: int,
         reports_collection: AsyncCollection,
     ) -> ReportListResponse:
-        # Only moderators can list reports
-        if moderator.user_role != UserRole.moderator:
-            raise HTTPException(
-                status_code=403,
-                detail="Permission denied",
-            )
-
         query = {}
         if status is not None:
             query["status"] = status.value
@@ -174,36 +201,16 @@ class ReportService:
         moderator: User,
         reports_collection: AsyncCollection,
     ) -> ReportResponse:
-        # Only moderators can take reports
-        if moderator.user_role != UserRole.moderator:
-            raise HTTPException(
-                status_code=403,
-                detail="Permission denied",
-            )
-
         if not ObjectId.is_valid(report_id):
             raise HTTPException(
                 status_code=400,
                 detail="Invalid report id",
             )
 
-        report = await reports_collection.find_one({"_id": ObjectId(report_id)})
-        if report is None:
-            raise HTTPException(
-                status_code=404,
-                detail="Report not found",
-            )
-
-        # Only open reports can be taken
-        if report["status"] != ReportStatus.open.value:
-            raise HTTPException(
-                status_code=400,
-                detail="Only open reports can be taken",
-            )
-
         now = datetime.now(timezone.utc)
+        report_oid = ObjectId(report_id)
         updated = await reports_collection.find_one_and_update(
-            {"_id": ObjectId(report_id)},
+            {"_id": report_oid, "status": ReportStatus.open.value},
             {
                 "$set": {
                     "status": ReportStatus.in_review.value,
@@ -215,7 +222,18 @@ class ReportService:
             return_document=ReturnDocument.AFTER,
         )
 
-        assert updated is not None
+        if updated is None:
+            existing = await reports_collection.find_one({"_id": report_oid})
+            if existing is None:
+                raise HTTPException(
+                    status_code=404,
+                    detail="Report not found",
+                )
+            raise HTTPException(
+                status_code=400,
+                detail="Only open reports can be taken",
+            )
+
         return ReportResponse(**updated)
 
     @staticmethod
@@ -227,56 +245,20 @@ class ReportService:
         redis: Redis,
         reports_collection: AsyncCollection,
     ) -> ReportResponse:
-        # Only moderators can resolve reports
-        if moderator.user_role != UserRole.moderator:
-            raise HTTPException(
-                status_code=403,
-                detail="Permission denied",
-            )
-
         if not ObjectId.is_valid(report_id):
             raise HTTPException(
                 status_code=400,
                 detail="Invalid report id",
             )
 
-        report = await reports_collection.find_one({"_id": ObjectId(report_id)})
-        if report is None:
-            raise HTTPException(
-                status_code=404,
-                detail="Report not found",
-            )
-
-        # Only in_review reports can be resolved
-        if report["status"] != ReportStatus.in_review.value:
-            raise HTTPException(
-                status_code=400,
-                detail="Only reports in review can be resolved/dismissed",
-            )
-
-        # Only the assigned moderator can resolve
-        if report.get("moderator_id") != moderator.id:
-            raise HTTPException(
-                status_code=403,
-                detail="Only the assigned moderator can resolve/dismiss this report",
-            )
-
-        # Handle ban_user if True
-        if payload.ban_user:
-            from app.services.ban import BanService
-
-            await BanService.ban_user(
-                user_id=report["reported_user_id"],
-                moderator=moderator,
-                reason=payload.ban_reason or payload.resolution,
-                db=db,
-                redis=redis,
-                report_id=report_id,
-            )
-
         now = datetime.now(timezone.utc)
+        report_oid = ObjectId(report_id)
         updated = await reports_collection.find_one_and_update(
-            {"_id": ObjectId(report_id)},
+            {
+                "_id": report_oid,
+                "status": ReportStatus.in_review.value,
+                "moderator_id": moderator.id,
+            },
             {
                 "$set": {
                     "status": ReportStatus.resolved.value,
@@ -289,24 +271,46 @@ class ReportService:
             return_document=ReturnDocument.AFTER,
         )
 
-        assert updated is not None
+        if updated is None:
+            existing = await reports_collection.find_one({"_id": report_oid})
+            if existing is None:
+                raise HTTPException(
+                    status_code=404,
+                    detail="Report not found",
+                )
+            if existing.get("status") != ReportStatus.in_review.value:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Only reports in review can be resolved/dismissed",
+                )
+            raise HTTPException(
+                status_code=403,
+                detail="Only the assigned moderator can resolve/dismiss this report",
+            )
 
-        try:
-            from app.services.notification import NotificationService
+        if payload.ban_user:
+            from app.services.ban import BanService
 
-            await NotificationService.notify_report_update(
-                user_id=report["reporter_id"],
-                report_id=report_id,
-                status="resolved",
-                resolution=payload.resolution,
+            await BanService.ban_user(
+                user_id=updated["reported_user_id"],
+                moderator=moderator,
+                reason=payload.ban_reason or payload.resolution,
                 db=db,
+                redis=redis,
+                report_id=report_id,
+                duration_days=payload.ban_duration_days,
             )
-        except Exception as e:
-            import logging
 
-            logging.getLogger(__name__).error(
-                f"Failed to send report update notification for report {report_id}: {e}"
-            )
+        notifications_col = reports_collection.database["notifications"]
+        await WebNotificationService.create_notification(
+            user_id=updated["reporter_id"],
+            notification_type=WebNotificationType.report_resolved,
+            title="Report resolved",
+            body="Your report has been resolved.",
+            data={"report_id": report_id, "status": "resolved"},
+            collection=notifications_col,
+            db=db,
+        )
 
         return ReportResponse(**updated)
 
@@ -318,43 +322,20 @@ class ReportService:
         db: AsyncSession,
         reports_collection: AsyncCollection,
     ) -> ReportResponse:
-        # Only moderators can dismiss reports
-        if moderator.user_role != UserRole.moderator:
-            raise HTTPException(
-                status_code=403,
-                detail="Permission denied",
-            )
-
         if not ObjectId.is_valid(report_id):
             raise HTTPException(
                 status_code=400,
                 detail="Invalid report id",
             )
 
-        report = await reports_collection.find_one({"_id": ObjectId(report_id)})
-        if report is None:
-            raise HTTPException(
-                status_code=404,
-                detail="Report not found",
-            )
-
-        # Only in_review reports can be dismissed
-        if report["status"] != ReportStatus.in_review.value:
-            raise HTTPException(
-                status_code=400,
-                detail="Only reports in review can be resolved/dismissed",
-            )
-
-        # Only the assigned moderator can dismiss
-        if report.get("moderator_id") != moderator.id:
-            raise HTTPException(
-                status_code=403,
-                detail="Only the assigned moderator can resolve/dismiss this report",
-            )
-
         now = datetime.now(timezone.utc)
+        report_oid = ObjectId(report_id)
         updated = await reports_collection.find_one_and_update(
-            {"_id": ObjectId(report_id)},
+            {
+                "_id": report_oid,
+                "status": ReportStatus.in_review.value,
+                "moderator_id": moderator.id,
+            },
             {
                 "$set": {
                     "status": ReportStatus.dismissed.value,
@@ -367,24 +348,33 @@ class ReportService:
             return_document=ReturnDocument.AFTER,
         )
 
-        assert updated is not None
-
-        try:
-            from app.services.notification import NotificationService
-
-            await NotificationService.notify_report_update(
-                user_id=report["reporter_id"],
-                report_id=report_id,
-                status="dismissed",
-                resolution=payload.resolution,
-                db=db,
+        if updated is None:
+            existing = await reports_collection.find_one({"_id": report_oid})
+            if existing is None:
+                raise HTTPException(
+                    status_code=404,
+                    detail="Report not found",
+                )
+            if existing.get("status") != ReportStatus.in_review.value:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Only reports in review can be resolved/dismissed",
+                )
+            raise HTTPException(
+                status_code=403,
+                detail="Only the assigned moderator can resolve/dismiss this report",
             )
-        except Exception as e:
-            import logging
 
-            logging.getLogger(__name__).error(
-                f"Failed to send report update notification for report {report_id}: {e}"
-            )
+        notifications_col = reports_collection.database["notifications"]
+        await WebNotificationService.create_notification(
+            user_id=updated["reporter_id"],
+            notification_type=WebNotificationType.report_dismissed,
+            title="Report dismissed",
+            body="Your report has been dismissed.",
+            data={"report_id": report_id, "status": "dismissed"},
+            collection=notifications_col,
+            db=db,
+        )
 
         return ReportResponse(**updated)
 
@@ -397,13 +387,6 @@ class ReportService:
         db: AsyncSession,
         reports_collection: AsyncCollection,
     ) -> ReportListResponse:
-        # Only moderators can view user report history
-        if moderator.user_role != UserRole.moderator:
-            raise HTTPException(
-                status_code=403,
-                detail="Permission denied",
-            )
-
         # user_id must exist in Postgres
         stmt = select(User).where(User.id == user_id)
         result = await db.execute(stmt)

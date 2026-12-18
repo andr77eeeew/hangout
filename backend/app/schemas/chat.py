@@ -1,3 +1,4 @@
+import unicodedata
 from datetime import datetime, timezone
 from enum import Enum
 from typing import Annotated
@@ -5,6 +6,25 @@ from typing import Annotated
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, field_validator
 
 PyObjectId = Annotated[str, BeforeValidator(str)]
+
+
+# Invisible / formatting code points that .strip() does NOT remove because
+# Python's str.isspace() returns False for category Cf characters.
+_ZERO_WIDTH_CHARS = "​‌‍⁠﻿᠎"
+_ZERO_WIDTH_TRANSLATE = str.maketrans({c: None for c in _ZERO_WIDTH_CHARS})
+
+
+def normalize_chat_text(value: str) -> str:
+    """Normalize user-supplied chat text:
+    1. Apply Unicode NFC so visually identical strings are byte-identical.
+    2. Strip zero-width chars that pass length validation but render as empty.
+    3. Trim whitespace (covers ASCII + Unicode space classes).
+    """
+    if not isinstance(value, str):
+        return value
+    normalized = unicodedata.normalize("NFC", value)
+    normalized = normalized.translate(_ZERO_WIDTH_TRANSLATE)
+    return normalized.strip()
 
 
 class MessageType(str, Enum):
@@ -18,10 +38,8 @@ class ClientChatMessage(BaseModel):
 
     @field_validator("content", mode="before")
     @classmethod
-    def strip_whitespace(cls, value: str) -> str:
-        if isinstance(value, str):
-            return value.strip()
-        return value
+    def normalize_content(cls, value: str) -> str:
+        return normalize_chat_text(value)
 
 
 class ChatMessageResponse(BaseModel):

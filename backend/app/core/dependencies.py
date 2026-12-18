@@ -15,7 +15,7 @@ from sqlalchemy.orm import selectinload
 
 from app.core.config import settings
 from app.core.database import get_db
-from app.models.user import User
+from app.models.user import User, UserRole
 
 http_bearer = HTTPBearer(auto_error=True)
 
@@ -53,6 +53,9 @@ async def get_current_user(
     result = await db.execute(stmt)
     user = result.scalar_one_or_none()
     if user is None or not user.is_active:
+        raise credentials_exception
+    token_version = payload.get("ver", 0)
+    if int(token_version) != int(getattr(user, "session_version", 0) or 0):
         raise credentials_exception
     if user.is_banned:
         raise HTTPException(
@@ -103,8 +106,23 @@ async def get_current_user_ws(
     if user is None or not user.is_active:
         await websocket.close(code=4001)
         raise WebSocketException(code=4001, reason="User inactive or not found")
+    token_version = payload.get("ver", 0)
+    if int(token_version) != int(getattr(user, "session_version", 0) or 0):
+        await websocket.close(code=4001)
+        raise WebSocketException(code=4001, reason="Invalid token version")
     if user.is_banned:
         await websocket.close(code=4001)
         raise WebSocketException(code=4001, reason="User is banned")
 
     return user
+
+
+async def require_moderator(
+    current_user: User = Depends(get_current_user),
+) -> User:
+    """Authenticated user that must hold the moderator role."""
+    if current_user.user_role != UserRole.moderator:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail="Permission denied"
+        )
+    return current_user

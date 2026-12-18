@@ -3,6 +3,8 @@ from enum import Enum
 from typing import Annotated
 from pydantic import BaseModel, BeforeValidator, Field
 
+from app.schemas.activity import ActivityResponse
+
 PyObjectId = Annotated[str, BeforeValidator(str)]
 
 
@@ -32,3 +34,14 @@ class MembershipResponse(BaseModel):
 class MembershipListResponse(BaseModel):
     items: list[MembershipResponse]
     total: int
+
+
+class PendingMembershipItem(BaseModel):
+    activity: ActivityResponse
+    membership: MembershipResponse
+
+
+class PendingMembershipFeed(BaseModel):
+    items: list[PendingMembershipItem] = Field(default_factory=list)
+    next_cursor: str | None = None
+    has_more: bool
