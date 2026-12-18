@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -29,6 +29,8 @@ def _make_activity(
         "creator_id": creator_id,
         "status": status,
         "type": activity_type,
+        "format": "online",
+        "date": datetime.now(timezone.utc) + timedelta(days=1),
         "max_members": max_members,
         "current_members": current_members,
     }
@@ -65,6 +67,15 @@ def _make_user(user_id: int = 1, role: UserRole = UserRole.client):
 
 
 # ── Fixtures ─────────────────────────────────────────────────────────────────
+
+
+@pytest.fixture(autouse=True)
+def no_schedule_conflicts(monkeypatch):
+    """Schedule overlap has its own service; these tests cover membership rules."""
+    monkeypatch.setattr(
+        "app.services.membership.ActivityConflictService.ensure_user_available",
+        AsyncMock(),
+    )
 
 
 @pytest.fixture(autouse=True)
@@ -204,20 +215,15 @@ class TestJoinActivity:
                 creator_id=99, current_members=9, max_members=10
             )
         )
-        inserted_id = ObjectId()
-        mock_membership_col.insert_one = AsyncMock(
-            return_value=MagicMock(inserted_id=inserted_id)
-        )
         # Atomic update fails — activity full (race condition)
         mock_mongo.find_one_and_update = AsyncMock(return_value=None)
-        mock_membership_col.delete_one = AsyncMock()
 
         response = await async_client.post(f"/activities/{VALID_OID}/join")
 
         assert response.status_code == 400
         assert response.json()["detail"] == "Activity is full"
-        # Membership должен быть откатан
-        mock_membership_col.delete_one.assert_called_once()
+        # The seat is reserved first, so no membership may be written
+        mock_membership_col.insert_one.assert_not_called()
 
 
 # ═════════════════════════════════════════════════════════════════════════════

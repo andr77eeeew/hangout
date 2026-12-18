@@ -1,7 +1,10 @@
-from unittest.mock import AsyncMock, patch, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
+
 import pytest
+
 from app.core.dependencies import get_current_user
 from app.main import app
+from tests.dates import FUTURE_DATE
 
 
 @pytest.fixture(autouse=True)
@@ -28,7 +31,7 @@ async def test_get_feed_success(async_client, mock_mongo):
                     "game_name": "Test Game",
                     "platform": "pc",
                 },
-                "date": "2026-10-10T12:00:00Z",
+                "date": FUTURE_DATE,
                 "max_members": 10,
                 "creator_id": 1,
                 "status": "active",
@@ -104,7 +107,7 @@ async def test_create_activity_success(async_client, mock_db, mock_mongo):
             "game_name": "Test Game",
             "platform": "pc",
         },
-        "date": "2026-10-10T12:00:00Z",
+        "date": FUTURE_DATE,
         "max_members": 5,
         "tags": ["cool"],
     }
@@ -139,7 +142,7 @@ async def test_get_activity_success(async_client, mock_mongo):
                 "game_name": "Test Game",
                 "platform": "pc",
             },
-            "date": "2026-10-10T12:00:00Z",
+            "date": FUTURE_DATE,
             "max_members": 5,
             "tags": ["cool"],
             "creator_id": 1,
@@ -170,7 +173,7 @@ async def test_update_activity_success(async_client, mock_mongo, mock_db):
                 "game_name": "Test Game",
                 "platform": "pc",
             },
-            "date": "2026-10-10T12:00:00Z",
+            "date": FUTURE_DATE,
             "max_members": 5,
             "tags": ["cool"],
             "creator_id": 1,
@@ -206,7 +209,7 @@ async def test_update_activity_category_without_extra_data_fail(
         "format": "online",
         "category": "foods",
         "extra_data": None,
-        "date": "2026-10-10T12:00:00Z",
+        "date": FUTURE_DATE,
         "max_members": 10,
         "creator_id": 1,
         "status": "active",
@@ -238,7 +241,7 @@ async def test_update_activity_format_offline_without_location_fail(
         "category": "foods",
         "extra_data": None,
         "location": None,
-        "date": "2026-10-10T12:00:00Z",
+        "date": FUTURE_DATE,
         "max_members": 10,
         "creator_id": 1,
         "status": "active",
@@ -274,7 +277,7 @@ async def test_update_activity_clear_location_for_offline_fail(
         "category": "foods",
         "extra_data": None,
         "location": "Some Street 12",
-        "date": "2026-10-10T12:00:00Z",
+        "date": FUTURE_DATE,
         "max_members": 10,
         "creator_id": 1,
         "status": "active",

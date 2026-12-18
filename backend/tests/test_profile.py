@@ -1,6 +1,7 @@
 from unittest.mock import MagicMock
 
 import pytest
+
 from app.core.dependencies import get_current_user
 from app.main import app
 

@@ -7,15 +7,15 @@ without wiring up the full HTTP → router → response-validation chain.
 """
 
 from datetime import datetime, timezone
-from fastapi import HTTPException
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from bson import ObjectId
+from fastapi import HTTPException
 
 from app.schemas.activity import ActivityCategory, ActivityFormat
 from app.services.activity import ActivityService
-
+from tests.dates import FUTURE_DATE
 
 # ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -28,7 +28,7 @@ def _activity_doc(
     category: str = "games",
     fmt: str = "online",
     tags: list[str] | None = None,
-    date: str = "2026-10-10T12:00:00Z",
+    date: str = FUTURE_DATE,
     extra_data: dict | None = None,
 ):
     """Build a minimal activity document that satisfies ActivityResponse."""
