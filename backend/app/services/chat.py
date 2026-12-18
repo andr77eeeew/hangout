@@ -18,11 +18,9 @@ from app.schemas.chat import (
 
 class ChatService:
     @staticmethod
-    async def verify_chat_access(
-        user_id: int,
+    async def _get_activity_or_404(
         activity_id: str,
         activities_col: AsyncCollection,
-        membership_col: AsyncCollection,
     ) -> dict:
         if not ObjectId.is_valid(activity_id):
             raise HTTPException(
@@ -36,12 +34,18 @@ class ChatService:
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Activity not found",
             )
+        return activity
 
-        if activity.get("status") != "active":
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Activity is not active",
-            )
+    @staticmethod
+    async def _ensure_creator_or_approved_member(
+        *,
+        user_id: int,
+        activity_id: str,
+        activity: dict,
+        membership_col: AsyncCollection,
+    ) -> None:
+        if activity.get("creator_id") == user_id:
+            return
 
         membership = await membership_col.find_one(
             {
@@ -56,7 +60,58 @@ class ChatService:
                 detail="User is not an approved member of this activity",
             )
 
+    @staticmethod
+    async def verify_chat_read_access(
+        user_id: int,
+        activity_id: str,
+        activities_col: AsyncCollection,
+        membership_col: AsyncCollection,
+    ) -> dict:
+        activity = await ChatService._get_activity_or_404(activity_id, activities_col)
+        await ChatService._ensure_creator_or_approved_member(
+            user_id=user_id,
+            activity_id=activity_id,
+            activity=activity,
+            membership_col=membership_col,
+        )
         return activity
+
+    @staticmethod
+    async def verify_chat_write_access(
+        user_id: int,
+        activity_id: str,
+        activities_col: AsyncCollection,
+        membership_col: AsyncCollection,
+    ) -> dict:
+        activity = await ChatService._get_activity_or_404(activity_id, activities_col)
+
+        if activity.get("status") not in {"active", "started"}:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Activity is not active",
+            )
+
+        await ChatService._ensure_creator_or_approved_member(
+            user_id=user_id,
+            activity_id=activity_id,
+            activity=activity,
+            membership_col=membership_col,
+        )
+        return activity
+
+    @staticmethod
+    async def verify_chat_access(
+        user_id: int,
+        activity_id: str,
+        activities_col: AsyncCollection,
+        membership_col: AsyncCollection,
+    ) -> dict:
+        return await ChatService.verify_chat_write_access(
+            user_id=user_id,
+            activity_id=activity_id,
+            activities_col=activities_col,
+            membership_col=membership_col,
+        )
 
     @staticmethod
     async def save_message(
@@ -67,7 +122,9 @@ class ChatService:
         db: AsyncSession,
         s3_public_sign: BaseClient | None = None,
     ) -> ChatMessageResponse:
-        stripped_content = content.strip() if content else ""
+        from app.schemas.chat import normalize_chat_text
+
+        stripped_content = normalize_chat_text(content) if content else ""
         if not stripped_content:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,

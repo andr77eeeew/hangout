@@ -4,7 +4,7 @@ from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
-from app.core.dependencies import get_current_user
+from app.core.dependencies import get_current_user, require_moderator
 from app.core.mongo import get_reports_collection
 from app.core.redis_client import get_redis
 from app.models.user import User
@@ -51,7 +51,7 @@ async def list_reports(
     status: ReportStatus | None = None,
     cursor: str | None = None,
     limit: int = Query(50, ge=1, le=100),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_moderator),
     reports_collection: AsyncCollection = Depends(get_reports_collection),
 ) -> ReportListResponse:
     return await ReportService.list_reports(
@@ -71,7 +71,7 @@ async def list_reports(
 )
 async def take_report(
     report_id: str,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_moderator),
     reports_collection: AsyncCollection = Depends(get_reports_collection),
 ) -> ReportResponse:
     return await ReportService.take_report(
@@ -90,7 +90,7 @@ async def take_report(
 async def resolve_report(
     report_id: str,
     payload: ReportResolve,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_moderator),
     db: AsyncSession = Depends(get_db),
     redis: Redis = Depends(get_redis),
     reports_collection: AsyncCollection = Depends(get_reports_collection),
@@ -114,7 +114,7 @@ async def resolve_report(
 async def dismiss_report(
     report_id: str,
     payload: ReportDismiss,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_moderator),
     db: AsyncSession = Depends(get_db),
     reports_collection: AsyncCollection = Depends(get_reports_collection),
 ) -> ReportResponse:
@@ -137,7 +137,7 @@ async def get_user_reports(
     user_id: int,
     cursor: str | None = None,
     limit: int = Query(50, ge=1, le=100),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_moderator),
     db: AsyncSession = Depends(get_db),
     reports_collection: AsyncCollection = Depends(get_reports_collection),
 ) -> ReportListResponse:

@@ -1,5 +1,6 @@
-from unittest.mock import AsyncMock, MagicMock, patch
 import json
+from unittest.mock import AsyncMock, MagicMock, patch
+
 import httpx
 
 from app.core.config import settings

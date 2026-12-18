@@ -10,7 +10,8 @@ from app.core.dependencies import get_current_user
 from app.core.mongo import get_reports_collection
 from app.main import app
 from app.models.user import User, UserRole
-from app.services.notification import NotificationService
+from app.schemas.web_notification import WebNotificationType
+from app.services.web_notification import WebNotificationService
 
 
 @pytest.fixture
@@ -20,11 +21,14 @@ def mock_reports_col() -> AsyncMock:
 
     activities_col = AsyncMock()
     chat_messages_col = AsyncMock()
+    membership_col = AsyncMock()
+    notifications_col = AsyncMock()
 
-    # Mock __getitem__ so db["activities"] and db["chat_messages"] return async mocks
     db.__getitem__.side_effect = lambda name: {
         "activities": activities_col,
         "chat_messages": chat_messages_col,
+        "membership": membership_col,
+        "notifications": notifications_col,
     }[name]
 
     col.database = db
@@ -389,6 +393,7 @@ async def test_take_report_already_taken(
     mock_user.user_role = UserRole.moderator
 
     report_id = ObjectId()
+    mock_reports_col.find_one_and_update.return_value = None
     mock_reports_col.find_one.return_value = {
         "_id": report_id,
         "reporter_id": 1,
@@ -434,7 +439,7 @@ async def test_resolve_report_success(
         "updated_at": datetime.now(timezone.utc),
     }
 
-    with patch.object(NotificationService, "notify_report_update") as mock_notify:
+    with patch.object(WebNotificationService, "create_notification") as mock_notify:
         payload = {
             "resolution": "User warned",
             "moderator_notes": "First offense",
@@ -447,13 +452,11 @@ async def test_resolve_report_success(
         data = response.json()
         assert data["status"] == "resolved"
         assert data["resolution"] == "User warned"
-        mock_notify.assert_called_once_with(
-            user_id=1,
-            report_id=str(report_id),
-            status="resolved",
-            resolution="User warned",
-            db=mock_db,
-        )
+        mock_notify.assert_awaited_once()
+        sent = mock_notify.await_args.kwargs
+        assert sent["user_id"] == 1
+        assert sent["notification_type"] == WebNotificationType.report_resolved
+        assert sent["data"] == {"report_id": str(report_id), "status": "resolved"}
 
 
 @pytest.mark.asyncio
@@ -492,7 +495,7 @@ async def test_resolve_report_with_ban(
         patch(
             "app.services.ban.BanService.ban_user", new_callable=AsyncMock
         ) as mock_ban,
-        patch.object(NotificationService, "notify_report_update") as mock_notify,
+        patch.object(WebNotificationService, "create_notification") as mock_notify,
     ):
         payload = {
             "resolution": "Severe violation",
@@ -511,14 +514,13 @@ async def test_resolve_report_with_ban(
             db=mock_db,
             redis=ANY,
             report_id=str(report_id),
+            duration_days=None,
         )
-        mock_notify.assert_called_once_with(
-            user_id=1,
-            report_id=str(report_id),
-            status="resolved",
-            resolution="Severe violation",
-            db=mock_db,
-        )
+        mock_notify.assert_awaited_once()
+        sent = mock_notify.await_args.kwargs
+        assert sent["user_id"] == 1
+        assert sent["notification_type"] == WebNotificationType.report_resolved
+        assert sent["data"] == {"report_id": str(report_id), "status": "resolved"}
 
 
 @pytest.mark.asyncio
@@ -532,6 +534,7 @@ async def test_resolve_report_assigned_moderator_only(
     mock_user.user_role = UserRole.moderator
 
     report_id = ObjectId()
+    mock_reports_col.find_one_and_update.return_value = None
     mock_reports_col.find_one.return_value = {
         "_id": report_id,
         "reporter_id": 1,
@@ -585,7 +588,7 @@ async def test_dismiss_report_success(
         "updated_at": datetime.now(timezone.utc),
     }
 
-    with patch.object(NotificationService, "notify_report_update") as mock_notify:
+    with patch.object(WebNotificationService, "create_notification") as mock_notify:
         payload = {
             "resolution": "False alarm",
             "moderator_notes": "No policy violation",
@@ -597,13 +600,11 @@ async def test_dismiss_report_success(
         data = response.json()
         assert data["status"] == "dismissed"
         assert data["resolution"] == "False alarm"
-        mock_notify.assert_called_once_with(
-            user_id=1,
-            report_id=str(report_id),
-            status="dismissed",
-            resolution="False alarm",
-            db=mock_db,
-        )
+        mock_notify.assert_awaited_once()
+        sent = mock_notify.await_args.kwargs
+        assert sent["user_id"] == 1
+        assert sent["notification_type"] == WebNotificationType.report_dismissed
+        assert sent["data"] == {"report_id": str(report_id), "status": "dismissed"}
 
 
 @pytest.mark.asyncio

@@ -4,7 +4,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.core.dependencies import get_current_user
-from app.core.mongo import get_activities_collection, get_membership_collection
+from app.core.mongo import (
+    get_activities_collection,
+    get_membership_collection,
+    get_notifications_collection,
+)
 from app.core.storage import get_s3_public_sign_client
 from app.models.user import User, UserRole
 from app.schemas.common import ErrorResponse
@@ -49,12 +53,16 @@ async def join_activity(
     current_user: User = Depends(get_current_user),
     activities_col: AsyncCollection = Depends(get_activities_collection),
     membership_col: AsyncCollection = Depends(get_membership_collection),
+    notifications_col: AsyncCollection = Depends(get_notifications_collection),
+    db: AsyncSession = Depends(get_db),
 ):
     return await membership_service.join_activity(
         user_id=current_user.id,
         activity_id=activity_id,
         activities_col=activities_col,
         membership_col=membership_col,
+        notifications_col=notifications_col,
+        db=db,
     )
 
 
@@ -83,12 +91,14 @@ async def leave_activity(
     current_user: User = Depends(get_current_user),
     activities_col: AsyncCollection = Depends(get_activities_collection),
     membership_col: AsyncCollection = Depends(get_membership_collection),
+    db: AsyncSession = Depends(get_db),
 ):
     await membership_service.leave_activity(
         user_id=current_user.id,
         activity_id=activity_id,
         activities_col=activities_col,
         membership_col=membership_col,
+        db=db,
     )
 
 
@@ -151,6 +161,7 @@ async def list_members(
 )
 async def get_my_membership(
     activity_id: str,
+    include_inactive: bool = False,
     current_user: User = Depends(get_current_user),
     membership_col: AsyncCollection = Depends(get_membership_collection),
 ):
@@ -158,6 +169,7 @@ async def get_my_membership(
         user_id=current_user.id,
         activity_id=activity_id,
         membership_col=membership_col,
+        include_inactive=include_inactive,
     )
 
 
@@ -192,6 +204,8 @@ async def approve_member(
     current_user: User = Depends(get_current_user),
     activities_col: AsyncCollection = Depends(get_activities_collection),
     membership_col: AsyncCollection = Depends(get_membership_collection),
+    notifications_col: AsyncCollection = Depends(get_notifications_collection),
+    db: AsyncSession = Depends(get_db),
 ):
     return await membership_service.approve_member(
         user_id=current_user.id,
@@ -199,6 +213,9 @@ async def approve_member(
         membership_id=membership_id,
         activities_col=activities_col,
         membership_col=membership_col,
+        expected_activity_id=activity_id,
+        notifications_col=notifications_col,
+        db=db,
     )
 
 
@@ -233,6 +250,8 @@ async def reject_member(
     current_user: User = Depends(get_current_user),
     activities_col: AsyncCollection = Depends(get_activities_collection),
     membership_col: AsyncCollection = Depends(get_membership_collection),
+    notifications_col: AsyncCollection = Depends(get_notifications_collection),
+    db: AsyncSession = Depends(get_db),
 ):
     return await membership_service.reject_member(
         user_id=current_user.id,
@@ -240,6 +259,9 @@ async def reject_member(
         membership_id=membership_id,
         activities_col=activities_col,
         membership_col=membership_col,
+        expected_activity_id=activity_id,
+        notifications_col=notifications_col,
+        db=db,
     )
 
 
@@ -275,6 +297,8 @@ async def kick_member(
     current_user: User = Depends(get_current_user),
     activities_col: AsyncCollection = Depends(get_activities_collection),
     membership_col: AsyncCollection = Depends(get_membership_collection),
+    notifications_col: AsyncCollection = Depends(get_notifications_collection),
+    db: AsyncSession = Depends(get_db),
 ):
     return await membership_service.kick_member(
         user_id=current_user.id,
@@ -282,4 +306,7 @@ async def kick_member(
         membership_id=membership_id,
         activities_col=activities_col,
         membership_col=membership_col,
+        expected_activity_id=activity_id,
+        notifications_col=notifications_col,
+        db=db,
     )

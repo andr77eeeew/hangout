@@ -7,6 +7,14 @@ celery_app = Celery(
     "hangout_tasks",
     broker=settings.CELERY_BROKER_URL,
     backend=settings.CELERY_RESULT_BACKEND,
+    include=[
+        "app.tasks.rawg",
+        "app.tasks.activity_lifecycle",
+        "app.tasks.web_notifications",
+        "app.tasks.ban",
+        "app.tasks.consistency",
+        "app.tasks.s3_cleanup",
+    ],
 )
 
 celery_app.conf.update(
@@ -21,11 +29,18 @@ celery_app.conf.update(
     retry_backoff_max=30,
 )
 
-celery_app.autodiscover_tasks(["app.tasks", "app.services", "app.tasks.rawg"])
 
 celery_app.conf.beat_schedule = {
     "check-activity-reminders": {
-        "task": "app.tasks.notifications.check_activity_reminders",
+        "task": "app.tasks.web_notifications.check_activity_reminders",
         "schedule": crontab(minute="*/15"),
+    },
+    "update-activity-lifecycle": {
+        "task": "app.tasks.activity_lifecycle.update_activity_lifecycle_statuses",
+        "schedule": crontab(minute="*/5"),
+    },
+    "expire-temporary-bans": {
+        "task": "app.tasks.ban.expire_temporary_bans",
+        "schedule": crontab(minute="*/5"),
     },
 }

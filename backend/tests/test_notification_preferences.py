@@ -1,4 +1,4 @@
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -6,8 +6,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.dependencies import get_current_user
 from app.main import app
 from app.models.notification_preferences import NotificationPreferences
-from app.models.user import User
-from app.services.notification import NotificationService
+from app.schemas.web_notification import WebNotificationType
+from app.services.web_notification import WebNotificationService
 
 
 @pytest.fixture
@@ -97,48 +97,32 @@ async def test_notification_preferences_unauthenticated(async_client):
 
 
 @pytest.mark.asyncio
-async def test_notify_report_update_respects_preferences() -> None:
+@pytest.mark.parametrize(
+    ("notification_type", "enabled", "created"),
+    [
+        (WebNotificationType.membership_approved, True, 1),
+        (WebNotificationType.membership_approved, False, 0),
+        # Being kicked cannot be muted
+        (WebNotificationType.member_kicked, False, 1),
+    ],
+)
+async def test_web_notification_respects_preferences(
+    notification_type: WebNotificationType, enabled: bool, created: int
+) -> None:
+    prefs = NotificationPreferences(user_id=1, membership_updates=enabled)
+    result = MagicMock()
+    result.scalar_one_or_none.return_value = prefs
     db = AsyncMock(spec=AsyncSession)
-    active_user = User(id=1, is_active=True, telegram_id="12345")
-    user_result = MagicMock()
-    user_result.scalar_one_or_none.return_value = active_user
-    db.execute.return_value = user_result
+    db.execute.return_value = result
+    collection = AsyncMock()
 
-    # 1. Enabled case
-    prefs_enabled = NotificationPreferences(user_id=1, report_updates=True)
-    with (
-        patch(
-            "app.services.notification_preferences.NotificationPreferencesService.get_preferences",
-            return_value=prefs_enabled,
-        ),
-        patch.object(NotificationService, "send_telegram_message") as mock_send,
-    ):
-        await NotificationService.notify_report_update(
-            user_id=1,
-            report_id="60c72b2f9b1d8b2a1c8b4567",
-            status="resolved",
-            resolution="User banned",
-            db=db,
-        )
-        mock_send.assert_called_once_with(
-            "12345",
-            "Your report <code>60c72b2f9b1d8b2a1c8b4567</code> has been <b>resolved</b>! Verdict: User banned.",
-        )
+    await WebNotificationService.create_notification(
+        user_id=1,
+        notification_type=notification_type,
+        title="Title",
+        body="Body",
+        collection=collection,
+        db=db,
+    )
 
-    # 2. Disabled case
-    prefs_disabled = NotificationPreferences(user_id=1, report_updates=False)
-    with (
-        patch(
-            "app.services.notification_preferences.NotificationPreferencesService.get_preferences",
-            return_value=prefs_disabled,
-        ),
-        patch.object(NotificationService, "send_telegram_message") as mock_send,
-    ):
-        await NotificationService.notify_report_update(
-            user_id=1,
-            report_id="60c72b2f9b1d8b2a1c8b4567",
-            status="resolved",
-            resolution="User banned",
-            db=db,
-        )
-        mock_send.assert_not_called()
+    assert collection.insert_one.await_count == created

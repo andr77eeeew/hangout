@@ -385,6 +385,7 @@ async def test_get_history_pagination_with_cursor() -> None:
 @pytest.mark.asyncio
 async def test_get_current_user_ws_success() -> None:
     import jwt
+
     from app.core.config import settings
     from app.core.dependencies import get_current_user_ws
 
@@ -418,6 +419,7 @@ async def test_get_current_user_ws_success() -> None:
 @pytest.mark.asyncio
 async def test_get_current_user_ws_missing_token() -> None:
     from fastapi import WebSocketException
+
     from app.core.dependencies import get_current_user_ws
 
     mock_ws = AsyncMock()
@@ -436,6 +438,7 @@ async def test_get_current_user_ws_missing_token() -> None:
 @pytest.mark.asyncio
 async def test_get_current_user_ws_invalid_token_signature() -> None:
     from fastapi import WebSocketException
+
     from app.core.dependencies import get_current_user_ws
 
     mock_ws = AsyncMock()
@@ -455,6 +458,7 @@ async def test_get_current_user_ws_invalid_token_signature() -> None:
 async def test_get_current_user_ws_wrong_token_type() -> None:
     import jwt
     from fastapi import WebSocketException
+
     from app.core.config import settings
     from app.core.dependencies import get_current_user_ws
 
@@ -482,6 +486,7 @@ async def test_get_current_user_ws_wrong_token_type() -> None:
 async def test_get_current_user_ws_invalid_user_id_in_sub() -> None:
     import jwt
     from fastapi import WebSocketException
+
     from app.core.config import settings
     from app.core.dependencies import get_current_user_ws
 
@@ -508,6 +513,7 @@ async def test_get_current_user_ws_invalid_user_id_in_sub() -> None:
 async def test_get_current_user_ws_user_not_found() -> None:
     import jwt
     from fastapi import WebSocketException
+
     from app.core.config import settings
     from app.core.dependencies import get_current_user_ws
 
@@ -538,6 +544,7 @@ async def test_get_current_user_ws_user_not_found() -> None:
 async def test_get_current_user_ws_user_inactive() -> None:
     import jwt
     from fastapi import WebSocketException
+
     from app.core.config import settings
     from app.core.dependencies import get_current_user_ws
 
@@ -791,7 +798,7 @@ async def test_rate_limiter_cleanup_user() -> None:
 
 @pytest.mark.asyncio
 async def test_rate_limiter_max_violations_threshold() -> None:
-    from app.core.ws_rate_limit import ChatRateLimiter, MAX_VIOLATIONS_BEFORE_DISCONNECT
+    from app.core.ws_rate_limit import MAX_VIOLATIONS_BEFORE_DISCONNECT, ChatRateLimiter
 
     limiter = ChatRateLimiter()
     activity_id = "activity_1"
@@ -829,6 +836,7 @@ async def test_rate_limiter_independent_per_user_and_activity() -> None:
 @pytest.mark.asyncio
 async def test_websocket_rate_limiter_concurrency() -> None:
     import asyncio
+
     from app.core.ws_rate_limit import ChatRateLimiter
 
     limiter = ChatRateLimiter()
@@ -843,11 +851,12 @@ async def test_websocket_rate_limiter_concurrency() -> None:
 
 
 def test_websocket_auth_failure() -> None:
+    from fastapi import WebSocket
     from fastapi.testclient import TestClient
     from starlette.websockets import WebSocketDisconnect
-    from fastapi import WebSocket
-    from app.main import app
+
     from app.core.dependencies import get_current_user_ws
+    from app.main import app
 
     async def mock_get_current_user_ws_fail(websocket: WebSocket, db=None) -> None:
         from fastapi import WebSocketException
@@ -855,12 +864,12 @@ def test_websocket_auth_failure() -> None:
         raise WebSocketException(code=4001, reason="Token missing")
 
     app.dependency_overrides.clear()
+    from app.core.database import get_db
     from app.core.mongo import (
         get_activities_collection,
-        get_membership_collection,
         get_chat_messages_collection,
+        get_membership_collection,
     )
-    from app.core.database import get_db
     from app.core.storage import get_s3_public_sign_client
 
     app.dependency_overrides[get_current_user_ws] = mock_get_current_user_ws_fail
@@ -882,16 +891,17 @@ def test_websocket_auth_failure() -> None:
 def test_websocket_missing_activity(mock_user: User) -> None:
     from fastapi.testclient import TestClient
     from starlette.websockets import WebSocketDisconnect
-    from app.main import app
+
     from app.core.mongo import get_activities_collection
+    from app.main import app
 
     mock_activities_col = AsyncMock()
     mock_activities_col.find_one.return_value = None
 
     app.dependency_overrides.clear()
-    from app.core.dependencies import get_current_user_ws
-    from app.core.mongo import get_membership_collection, get_chat_messages_collection
     from app.core.database import get_db
+    from app.core.dependencies import get_current_user_ws
+    from app.core.mongo import get_chat_messages_collection, get_membership_collection
     from app.core.storage import get_s3_public_sign_client
 
     app.dependency_overrides[get_current_user_ws] = lambda: mock_user
@@ -915,8 +925,9 @@ def test_websocket_missing_activity(mock_user: User) -> None:
 def test_websocket_non_member(mock_user: User) -> None:
     from fastapi.testclient import TestClient
     from starlette.websockets import WebSocketDisconnect
-    from app.main import app
+
     from app.core.mongo import get_activities_collection, get_membership_collection
+    from app.main import app
 
     mock_activities_col = AsyncMock()
     mock_activities_col.find_one.return_value = {
@@ -928,9 +939,9 @@ def test_websocket_non_member(mock_user: User) -> None:
     mock_membership_col.find_one.return_value = None
 
     app.dependency_overrides.clear()
+    from app.core.database import get_db
     from app.core.dependencies import get_current_user_ws
     from app.core.mongo import get_chat_messages_collection
-    from app.core.database import get_db
     from app.core.storage import get_s3_public_sign_client
 
     app.dependency_overrides[get_current_user_ws] = lambda: mock_user
@@ -953,8 +964,9 @@ def test_websocket_non_member(mock_user: User) -> None:
 
 def test_websocket_connection_success(mock_user: User) -> None:
     from fastapi.testclient import TestClient
-    from app.main import app
+
     from app.core.mongo import get_activities_collection, get_membership_collection
+    from app.main import app
 
     mock_activities_col = AsyncMock()
     mock_activities_col.find_one.return_value = {
@@ -970,9 +982,9 @@ def test_websocket_connection_success(mock_user: User) -> None:
     }
 
     app.dependency_overrides.clear()
+    from app.core.database import get_db
     from app.core.dependencies import get_current_user_ws
     from app.core.mongo import get_chat_messages_collection
-    from app.core.database import get_db
     from app.core.storage import get_s3_public_sign_client
 
     app.dependency_overrides[get_current_user_ws] = lambda: mock_user
@@ -1000,15 +1012,16 @@ def test_websocket_connection_success(mock_user: User) -> None:
 
 def test_websocket_send_valid_message(mock_user: User) -> None:
     from fastapi.testclient import TestClient
-    from app.main import app
+
     from app.core.database import get_db
     from app.core.dependencies import get_current_user_ws
     from app.core.mongo import (
         get_activities_collection,
-        get_membership_collection,
         get_chat_messages_collection,
+        get_membership_collection,
     )
     from app.core.storage import get_s3_public_sign_client
+    from app.main import app
 
     app.dependency_overrides[get_current_user_ws] = lambda: mock_user
 
@@ -1062,8 +1075,9 @@ def test_websocket_send_valid_message(mock_user: User) -> None:
 
 def test_websocket_send_invalid_json(mock_user: User) -> None:
     from fastapi.testclient import TestClient
-    from app.main import app
+
     from app.core.mongo import get_activities_collection, get_membership_collection
+    from app.main import app
 
     mock_activities_col = AsyncMock()
     mock_activities_col.find_one.return_value = {
@@ -1079,9 +1093,9 @@ def test_websocket_send_invalid_json(mock_user: User) -> None:
     }
 
     app.dependency_overrides.clear()
+    from app.core.database import get_db
     from app.core.dependencies import get_current_user_ws
     from app.core.mongo import get_chat_messages_collection
-    from app.core.database import get_db
     from app.core.storage import get_s3_public_sign_client
 
     app.dependency_overrides[get_current_user_ws] = lambda: mock_user
@@ -1114,8 +1128,9 @@ def test_websocket_send_invalid_json(mock_user: User) -> None:
 
 def test_websocket_send_empty_or_oversized_message(mock_user: User) -> None:
     from fastapi.testclient import TestClient
-    from app.main import app
+
     from app.core.mongo import get_activities_collection, get_membership_collection
+    from app.main import app
 
     mock_activities_col = AsyncMock()
     mock_activities_col.find_one.return_value = {
@@ -1131,9 +1146,9 @@ def test_websocket_send_empty_or_oversized_message(mock_user: User) -> None:
     }
 
     app.dependency_overrides.clear()
+    from app.core.database import get_db
     from app.core.dependencies import get_current_user_ws
     from app.core.mongo import get_chat_messages_collection
-    from app.core.database import get_db
     from app.core.storage import get_s3_public_sign_client
 
     app.dependency_overrides[get_current_user_ws] = lambda: mock_user
@@ -1170,8 +1185,9 @@ def test_websocket_send_empty_or_oversized_message(mock_user: User) -> None:
 
 def test_websocket_client_cannot_create_system_messages(mock_user: User) -> None:
     from fastapi.testclient import TestClient
-    from app.main import app
+
     from app.core.mongo import get_activities_collection, get_membership_collection
+    from app.main import app
 
     mock_activities_col = AsyncMock()
     mock_activities_col.find_one.return_value = {
@@ -1189,9 +1205,9 @@ def test_websocket_client_cannot_create_system_messages(mock_user: User) -> None
     mock_chat_col = AsyncMock()
 
     app.dependency_overrides.clear()
+    from app.core.database import get_db
     from app.core.dependencies import get_current_user_ws
     from app.core.mongo import get_chat_messages_collection
-    from app.core.database import get_db
     from app.core.storage import get_s3_public_sign_client
 
     app.dependency_overrides[get_current_user_ws] = lambda: mock_user
@@ -1233,15 +1249,16 @@ def test_websocket_client_cannot_create_system_messages(mock_user: User) -> None
 async def test_websocket_rate_limiting_disconnect(mock_user: User) -> None:
     from fastapi.testclient import TestClient
     from starlette.websockets import WebSocketDisconnect
-    from app.main import app
+
     from app.core.database import get_db
     from app.core.mongo import (
         get_activities_collection,
-        get_membership_collection,
         get_chat_messages_collection,
+        get_membership_collection,
     )
     from app.core.storage import get_s3_public_sign_client
     from app.core.ws_rate_limit import chat_rate_limiter
+    from app.main import app
 
     mock_activities_col = AsyncMock()
     mock_activities_col.find_one.return_value = {
@@ -1305,11 +1322,12 @@ async def test_websocket_rate_limiting_disconnect(mock_user: User) -> None:
 
 
 def test_websocket_disconnect_leave_broadcast(mock_user: User) -> None:
-    from fastapi.testclient import TestClient
     from fastapi import WebSocket, WebSocketException
-    from app.main import app
+    from fastapi.testclient import TestClient
+
     from app.core.dependencies import get_current_user_ws
     from app.core.mongo import get_activities_collection, get_membership_collection
+    from app.main import app
 
     user_a = mock_user
     user_b = User(
@@ -1344,8 +1362,8 @@ def test_websocket_disconnect_leave_broadcast(mock_user: User) -> None:
     }
 
     app.dependency_overrides.clear()
-    from app.core.mongo import get_chat_messages_collection
     from app.core.database import get_db
+    from app.core.mongo import get_chat_messages_collection
     from app.core.storage import get_s3_public_sign_client
 
     app.dependency_overrides[get_current_user_ws] = mock_get_current_user_ws
@@ -1399,11 +1417,12 @@ def test_websocket_disconnect_leave_broadcast(mock_user: User) -> None:
 
 
 def test_websocket_member_count_scenarios(mock_user: User) -> None:
-    from fastapi.testclient import TestClient
     from fastapi import WebSocket, WebSocketException
-    from app.main import app
+    from fastapi.testclient import TestClient
+
     from app.core.dependencies import get_current_user_ws
     from app.core.mongo import get_activities_collection, get_membership_collection
+    from app.main import app
 
     user_a = mock_user
     user_b = User(
@@ -1438,8 +1457,8 @@ def test_websocket_member_count_scenarios(mock_user: User) -> None:
     }
 
     app.dependency_overrides.clear()
-    from app.core.mongo import get_chat_messages_collection
     from app.core.database import get_db
+    from app.core.mongo import get_chat_messages_collection
     from app.core.storage import get_s3_public_sign_client
 
     app.dependency_overrides[get_current_user_ws] = mock_get_current_user_ws
@@ -1529,14 +1548,16 @@ def test_websocket_member_count_scenarios(mock_user: User) -> None:
 
 @pytest.mark.asyncio
 async def test_websocket_multi_tab_rate_limiter_cleanup(mock_user: User) -> None:
-    from fastapi.testclient import TestClient
+    from unittest.mock import AsyncMock, MagicMock
+
+    from bson import ObjectId
     from fastapi import WebSocket
-    from app.main import app
+    from fastapi.testclient import TestClient
+
     from app.core.dependencies import get_current_user_ws
     from app.core.mongo import get_activities_collection, get_membership_collection
     from app.core.ws_rate_limit import chat_rate_limiter
-    from bson import ObjectId
-    from unittest.mock import AsyncMock, MagicMock
+    from app.main import app
 
     user_a = mock_user
 
@@ -1557,8 +1578,8 @@ async def test_websocket_multi_tab_rate_limiter_cleanup(mock_user: User) -> None
     }
 
     app.dependency_overrides.clear()
-    from app.core.mongo import get_chat_messages_collection
     from app.core.database import get_db
+    from app.core.mongo import get_chat_messages_collection
     from app.core.storage import get_s3_public_sign_client
 
     mock_db = AsyncMock()
@@ -1641,8 +1662,8 @@ async def test_get_chat_history_success(async_client, mock_user) -> None:
     from app.core.dependencies import get_current_user
     from app.core.mongo import (
         get_activities_collection,
-        get_membership_collection,
         get_chat_messages_collection,
+        get_membership_collection,
     )
     from app.main import app
 
@@ -1715,8 +1736,8 @@ async def test_get_chat_history_not_member(async_client, mock_user) -> None:
     from app.core.dependencies import get_current_user
     from app.core.mongo import (
         get_activities_collection,
-        get_membership_collection,
         get_chat_messages_collection,
+        get_membership_collection,
     )
     from app.main import app
 
@@ -1752,8 +1773,8 @@ async def test_get_chat_history_activity_not_found(async_client, mock_user) -> N
     from app.core.dependencies import get_current_user
     from app.core.mongo import (
         get_activities_collection,
-        get_membership_collection,
         get_chat_messages_collection,
+        get_membership_collection,
     )
     from app.main import app
 
@@ -1776,12 +1797,14 @@ async def test_get_chat_history_activity_not_found(async_client, mock_user) -> N
 
 
 @pytest.mark.asyncio
-async def test_get_chat_history_activity_not_active(async_client, mock_user) -> None:
+async def test_get_chat_history_of_ended_activity_denies_non_member(
+    async_client, mock_user
+) -> None:
     from app.core.dependencies import get_current_user
     from app.core.mongo import (
         get_activities_collection,
-        get_membership_collection,
         get_chat_messages_collection,
+        get_membership_collection,
     )
     from app.main import app
 
@@ -1790,18 +1813,20 @@ async def test_get_chat_history_activity_not_active(async_client, mock_user) -> 
     mock_activities_col = AsyncMock()
     mock_activities_col.find_one.return_value = {
         "_id": ObjectId(activity_id),
-        "status": "completed",
+        "creator_id": 99,
+        "status": "ended",
     }
 
     app.dependency_overrides[get_current_user] = lambda: mock_user
     app.dependency_overrides[get_activities_collection] = lambda: mock_activities_col
-    app.dependency_overrides[get_membership_collection] = lambda: AsyncMock()
+    mock_membership_col = AsyncMock()
+    mock_membership_col.find_one.return_value = None
+    app.dependency_overrides[get_membership_collection] = lambda: mock_membership_col
     app.dependency_overrides[get_chat_messages_collection] = lambda: AsyncMock()
 
     try:
         response = await async_client.get(f"/activities/{activity_id}/chat/history")
-        assert response.status_code == 400
-        assert response.json()["detail"] == "Activity is not active"
+        assert response.status_code == 403
     finally:
         app.dependency_overrides.clear()
 
@@ -1811,8 +1836,8 @@ async def test_get_chat_history_invalid_activity_id(async_client, mock_user) -> 
     from app.core.dependencies import get_current_user
     from app.core.mongo import (
         get_activities_collection,
-        get_membership_collection,
         get_chat_messages_collection,
+        get_membership_collection,
     )
     from app.main import app
 
@@ -1834,8 +1859,8 @@ async def test_get_chat_history_invalid_cursor(async_client, mock_user) -> None:
     from app.core.dependencies import get_current_user
     from app.core.mongo import (
         get_activities_collection,
-        get_membership_collection,
         get_chat_messages_collection,
+        get_membership_collection,
     )
     from app.main import app
 

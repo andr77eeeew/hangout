@@ -1,4 +1,6 @@
 import logging
+from datetime import datetime, timedelta, timezone
+
 from redis.asyncio import Redis
 from fastapi import HTTPException
 from sqlalchemy import select
@@ -15,17 +17,12 @@ class BanService:
     async def ban_user(
         user_id: int,
         moderator: User,
-        reason: str,
+        reason: str | None,
         db: AsyncSession,
         redis: Redis,
         report_id: str | None = None,
+        duration_days: int | None = None,
     ) -> User:
-        if moderator.user_role != UserRole.moderator:
-            raise HTTPException(
-                status_code=403,
-                detail="Permission denied",
-            )
-
         if moderator.id == user_id:
             raise HTTPException(
                 status_code=400,
@@ -52,7 +49,18 @@ class BanService:
                 detail="User is already banned",
             )
 
+        now = datetime.now(timezone.utc)
         user.is_banned = True
+        user.ban_reason = reason
+        user.banned_at = now
+        user.banned_until = (
+            now + timedelta(days=duration_days) if duration_days is not None else None
+        )
+        user.banned_by_id = moderator.id
+        user.unban_reason = None
+        user.unbanned_at = None
+        user.unbanned_by_id = None
+        user.session_version = int(getattr(user, "session_version", 0) or 0) + 1
         db.add(user)
         await db.commit()
         await db.refresh(user)
@@ -90,15 +98,9 @@ class BanService:
     async def unban_user(
         user_id: int,
         moderator: User,
-        reason: str,
+        reason: str | None,
         db: AsyncSession,
     ) -> User:
-        if moderator.user_role != UserRole.moderator:
-            raise HTTPException(
-                status_code=403,
-                detail="Permission denied",
-            )
-
         result = await db.execute(select(User).where(User.id == user_id))
         user = result.scalar_one_or_none()
         if not user:
@@ -114,6 +116,10 @@ class BanService:
             )
 
         user.is_banned = False
+        user.unban_reason = reason
+        user.unbanned_at = datetime.now(timezone.utc)
+        user.unbanned_by_id = moderator.id
+        user.session_version = int(getattr(user, "session_version", 0) or 0) + 1
         db.add(user)
         await db.commit()
         await db.refresh(user)

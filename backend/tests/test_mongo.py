@@ -1,15 +1,16 @@
 from unittest.mock import AsyncMock, patch
+
 from pymongo import ASCENDING, DESCENDING
 from pymongo.asynchronous.collection import AsyncCollection
 
 from app.core.mongo import (
     ensure_chat_messages_indexes,
-    get_chat_messages_collection,
-    ensure_membership_indexes,
     ensure_game_covers_indexes,
+    ensure_membership_indexes,
     ensure_mongo_indexes,
-    get_membership_collection,
+    get_chat_messages_collection,
     get_game_covers_collection,
+    get_membership_collection,
 )
 
 
@@ -86,7 +87,7 @@ async def test_ensure_membership_indexes() -> None:
     with patch("app.core.mongo.get_mongo_db", new_callable=AsyncMock) as mock_get:
         mock_get.return_value = mock_db
         await ensure_membership_indexes()
-        assert mock_collection.create_index.call_count == 3
+        assert mock_collection.create_index.call_count == 4
 
 
 async def test_ensure_game_covers_indexes() -> None:
@@ -97,14 +98,20 @@ async def test_ensure_game_covers_indexes() -> None:
     with patch("app.core.mongo.get_mongo_db", new_callable=AsyncMock) as mock_get:
         mock_get.return_value = mock_db
         await ensure_game_covers_indexes()
-        assert mock_collection.create_index.call_count == 1
+        assert mock_collection.create_index.call_count == 2
         calls = mock_collection.create_index.call_args_list
-        assert calls[0][0][0] == [("game_id", ASCENDING)]
+        assert calls[0][0][0] == [("game_name_normalized", ASCENDING)]
         assert calls[0][1] == {"unique": True}
 
 
 async def test_ensure_mongo_indexes() -> None:
     with (
+        patch(
+            "app.core.mongo.ensure_activities_indexes", new_callable=AsyncMock
+        ) as m_activities,
+        patch(
+            "app.core.mongo.ensure_notifications_indexes", new_callable=AsyncMock
+        ) as m_notifications,
         patch(
             "app.core.mongo.ensure_chat_messages_indexes", new_callable=AsyncMock
         ) as m_chat,
@@ -119,6 +126,8 @@ async def test_ensure_mongo_indexes() -> None:
         ) as m_reports,
     ):
         await ensure_mongo_indexes()
+        m_activities.assert_called_once()
+        m_notifications.assert_called_once()
         m_chat.assert_called_once()
         m_mem.assert_called_once()
         m_game.assert_called_once()

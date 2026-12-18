@@ -1,4 +1,5 @@
 from unittest.mock import AsyncMock, MagicMock, patch
+
 import httpx
 import pytest
 from bson import ObjectId
@@ -7,9 +8,9 @@ from PIL import Image
 from app.core.config import settings
 from app.tasks.rawg import (
     async_fetch_game_cover,
+    fail_activity_cover,
     fetch_game_cover,
     update_activity_cover,
-    fail_activity_cover,
 )
 
 
@@ -69,7 +70,9 @@ async def test_async_fetch_game_cover_cached() -> None:
         assert res["status"] == "cached"
         assert res["cover_key"] == "covers/games/123.webp"
 
-        mock_covers.find_one.assert_called_once_with({"game_name": "Minecraft"})
+        mock_covers.find_one.assert_called_once_with(
+            {"game_name_normalized": "minecraft"}
+        )
         mock_activities.update_one.assert_called_once()
 
 
@@ -119,6 +122,7 @@ async def test_async_fetch_game_cover_success() -> None:
     # Mock background image content response
     mock_resp_img = MagicMock(spec=httpx.Response)
     mock_resp_img.content = b"fake-image-bytes"
+    mock_resp_img.headers = {"content-type": "image/jpeg"}
     mock_resp_img.raise_for_status = MagicMock()
 
     mock_client = AsyncMock(spec=httpx.AsyncClient)
@@ -131,6 +135,7 @@ async def test_async_fetch_game_cover_success() -> None:
 
     # Mock PIL Image processing to avoid loading real image bytes
     mock_image = MagicMock(spec=Image.Image)
+    mock_image.__enter__.return_value = mock_image
     mock_image.thumbnail = MagicMock()
     mock_image.save = MagicMock()
 

@@ -1,8 +1,9 @@
 from unittest.mock import MagicMock, patch
 
+from sqlalchemy.exc import IntegrityError
+
 from app.core.security import hash_password
 from app.models.user import User
-from sqlalchemy.exc import IntegrityError
 
 
 async def test_register_success(async_client, mock_db):

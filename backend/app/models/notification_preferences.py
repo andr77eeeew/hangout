@@ -11,13 +11,17 @@ class NotificationPreferences(Base):
         primary_key=True,
     )
     membership_updates: Mapped[bool] = mapped_column(
-        default=True, server_default="true"
+        default=True, server_default="true", nullable=False
     )
     activity_reminders: Mapped[bool] = mapped_column(
-        default=True, server_default="true"
+        default=True, server_default="true", nullable=False
     )
-    tag_subscriptions: Mapped[bool] = mapped_column(default=True, server_default="true")
-    report_updates: Mapped[bool] = mapped_column(default=True, server_default="true")
+    tag_subscriptions: Mapped[bool] = mapped_column(
+        default=True, server_default="true", nullable=False
+    )
+    report_updates: Mapped[bool] = mapped_column(
+        default=True, server_default="true", nullable=False
+    )
 
     def __init__(self, **kwargs) -> None:
         super().__init__(**kwargs)
